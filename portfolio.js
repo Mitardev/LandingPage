@@ -1,7 +1,21 @@
 const select = selector => document.querySelector(selector)
 const stage = select('.stage'), journey = select('#journey')
 const intro = select('.skills'), scrollLink = select('.scroll')
-const reduced = matchMedia('(prefers-reduced-motion: reduce)')
+const preference = matchMedia('(prefers-reduced-motion: reduce)')
+const root = document.documentElement
+const dialog = select('dialog')
+const header = select('header')
+const runForms = createForms()
+let quiet=preference.matches
+const moving = () => !document.hidden && !dialog.open && !quiet
+if(!quiet && !window.scrollY && (!location.hash || location.hash==='#top')){
+  stage.classList.add('enter')
+  header.classList.add('appear')
+}
+setTimeout(()=>{
+  stage.classList.remove('enter')
+  header.classList.remove('appear')
+},1700)
 const clamp = n => Math.min(1, Math.max(0, n))
 const portrait = select('.portrait'), opening = select('.opening')
 const lines = document.querySelectorAll('.skills h2 span')
@@ -26,9 +40,9 @@ const faces = [original, upright, pixel]
 let swapTimer, face=1, index=0, frozen=false
 const outgoing=new Set()
 function swap(){
-  if(document.hidden || frozen) return
+  if(!moving() || frozen) return
   const letter=glyphs[index]
-  if(!reduced.matches && letter.animate){
+  if(!quiet && letter.animate){
     const previous=letter.cloneNode(false)
     previous.removeAttribute('id')
     letter.before(previous)
@@ -40,7 +54,7 @@ function swap(){
     exit.onfinish=()=>{previous.remove();outgoing.delete(previous)}
   }
   letter.setAttribute('d',faces[face][index])
-  if(!reduced.matches && letter.animate){
+  if(!quiet && letter.animate){
     letter.animate([
       {transform:'translateY(-29%) scale(.84,.62) skewX(9deg)',opacity:0},
       {transform:'translateY(4%) scale(1.02,1.07)',opacity:1,offset:.7},
@@ -51,7 +65,7 @@ function swap(){
     index=0
     face=(face+1)%faces.length
   }
-  swapTimer=setTimeout(swap,index?255:2300)
+  swapTimer=setTimeout(swap,index?235:3300)
 }
 function pauseLetters(){
   clearTimeout(swapTimer)
@@ -62,10 +76,23 @@ function pauseLetters(){
 }
 function resumeLetters(){
   clearTimeout(swapTimer)
-  if(!document.hidden && !frozen) swapTimer=setTimeout(swap,index?650:2050)
+  if(moving() && !frozen) swapTimer=setTimeout(swap,index?650:2700)
 }
-document.addEventListener('visibilitychange',resumeLetters)
-resumeLetters()
+function animateScene(){
+  root.classList.toggle('still',quiet)
+  root.classList.toggle('motion-on',!quiet)
+  if(!moving()){
+    pauseLetters()
+    stage.classList.remove('enter')
+    header.classList.remove('appear')
+  }
+  else resumeLetters()
+  runForms(moving())
+  refresh()
+}
+preference.addEventListener?.('change',()=>{quiet=preference.matches;animateScene()})
+document.addEventListener('visibilitychange',animateScene)
+
 
 const title=opening.querySelector('h1')
 const canvas=document.createElement('canvas')
@@ -84,13 +111,13 @@ function sampleLetters(w,h){
   const rect=stage.getBoundingClientRect()
   const box=title.getBoundingClientRect()
   const left=box.left-rect.left-8, top=box.top-rect.top-8
-  const step=Math.max(1.32,box.width/525)
+  const step=Math.max(1.36,box.width/485)
   const mask=document.createElement('canvas')
   const cols=mask.width=Math.ceil((box.width+16)/step)
   const rows=mask.height=Math.ceil((box.height+16)/step)
   const ink=mask.getContext('2d')
   ink.lineJoin='round'
-  ink.lineWidth=32
+  ink.lineWidth=29
   for(const letter of glyphs){
     const m=letter.getScreenCTM()
     ink.setTransform(m.a/step,m.b/step,m.c/step,m.d/step,(m.e-rect.left-left)/step,(m.f-rect.top-top)/step)
@@ -121,7 +148,7 @@ function sampleLetters(w,h){
 let particles=[]
 function scatter(progress,w,h){
   const t=clamp(progress/.69)
-  if(!ctx || reduced.matches){
+  if(!ctx || quiet || typeof Path2D==='undefined'){
     title.style.opacity=1-clamp(progress*2.25)
     canvas.hidden=true
     return
@@ -160,14 +187,18 @@ function update(){
   pending=false
   const width=stage.clientWidth, height=stage.clientHeight
   const scroll=Math.max(0,-journey.getBoundingClientRect().top)
+  const beyond=scroll>=journey.offsetHeight
+  stage.classList.toggle('offstage',beyond)
+  header.classList.toggle('floating',scroll>height*.9)
   const target=clamp(scroll/Math.max(height*.62,1))
-  if(current===null || reduced.matches || scroll>height || Math.abs(target-current)<.002)current=target
+  if(current===null || quiet || scroll>height || Math.abs(target-current)<.002)current=target
   else current+=(target-current)*.22
   const p=current
   if(p!==target)refresh()
   if(p>0 && !frozen){
     frozen=true
     pauseLetters()
+    stage.classList.remove('enter')
     frameWidth=0
   }else if(p===0 && frozen){
     frozen=false
@@ -175,10 +206,10 @@ function update(){
   }
   scatter(p,width,height)
   const narrow = width <= height
-  const phone = narrow && width <= 530
-  const x = width * (phone ? .24 : narrow ? .27 : .25) * p
-  const y = -height * (phone ? .11 : narrow ? .10 : .08) * p
-  const scale = 1 + (phone ? -.26 : narrow ? -.38 : .10) * p
+  const phone = narrow && width <= 550
+  const x = width * (phone ? .245 : narrow ? .27 : .255) * p
+  const y = -height * (phone ? .07 : narrow ? .07 : .105) * p
+  const scale = 1 + (phone ? -.235 : narrow ? -.37 : .10) * p
   portrait.style.transform = 'translate(-50%, -50%) translate3d('+x+'px,'+y+'px,0) scale('+scale+')'
   const fade = clamp(1-p*2.25)
   const reveal = clamp((p-.42)/.4)
@@ -186,8 +217,8 @@ function update(){
   stage.style.setProperty('--fade',fade)
   stage.style.setProperty('--show',reveal)
   lines.forEach((line,i)=>{
-    const fraction = reduced.matches ? 1 : clamp((p-.13-i*.055)/.63)
-    const offset = -width*.54*(1-fraction)**2
+    const fraction = quiet ? 1 : clamp((p-.13-i*.055)/.63)
+    const offset = -width*.65*(1-fraction)**2
     line.style.transform = 'translate3d('+offset+'px,0,0)'
   })
   intro.inert = p < .63
@@ -200,64 +231,86 @@ function refresh(){
 window.addEventListener('scroll',refresh,{passive:true})
 window.addEventListener('resize',refresh)
 window.addEventListener('pageshow',refresh)
-if(reduced.addEventListener) reduced.addEventListener('change',refresh)
-document.addEventListener('scroll',refresh,{passive:true,capture:true})
 update()
+animateScene()
 for(const link of document.querySelectorAll('a[href^="#"]')){
   link.addEventListener('click',e=>{
     if(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return
     e.preventDefault()
     history.pushState(null,'',link.hash)
-    select(link.hash).scrollIntoView({behavior:reduced.matches?'instant':'smooth'})
+    const destination=select(link.hash)
+    destination.focus({preventScroll:true})
+    destination.scrollIntoView({behavior:quiet?'instant':'smooth'})
   })
 }
 const dust = select('#dust')
-for(let i=0;i<105;i++){
+for(let i=0;i<134;i++){
   const star=document.createElementNS('http://www.w3.org/2000/svg','circle')
-  star.setAttribute('cx',((i*47.73)%100)+'%')
-  star.setAttribute('cy',((i*i*7.13)%75)+'%')
-  star.setAttribute('r',.5+(i%5)*.23)
-  star.setAttribute('opacity',.25+(i%4)*.16)
+  star.setAttribute('cx',((i*47.37+.8)%100)+'%')
+  star.setAttribute('cy',((i*i*7.13+3.24)%79)+'%')
+  star.setAttribute('r',.5+(i%5)*.22)
+  star.setAttribute('opacity',.28+(i%4)*.16)
   dust.append(star)
 }
-const dialog=select('dialog')
-function showImage(button){
+
+// Project viewer
+const preview=select('.preview'),zoom=select('.zoom'),story=select('#story')
+let options=[], active=0, swipe=null
+function resetZoom(){
+  preview.classList.remove('zoomed','symbol')
+  preview.style.removeProperty('--x')
+  preview.style.removeProperty('--y')
+  zoom.hidden=false
+  zoom.textContent='Zoom in'
+  zoom.setAttribute('aria-pressed','false')
+}
+function showVariant(index,focus=false){
+  if(!options.length)return
+  const next=(index+options.length)%options.length
   resetZoom()
-  preview.className='preview '+button.classList[1]
-  preview.replaceChildren(button.querySelector('img').cloneNode())
+  options[active].setAttribute('aria-pressed','false')
+  active=next
+  const choice=options[active]
+  choice.setAttribute('aria-pressed','true')
+  if(focus)choice.focus({preventScroll:true})
+  preview.classList.toggle('dark',active===1)
+  preview.classList.toggle('symbol',active===2)
+  zoom.hidden=active===2
+  if(!quiet && preview.firstElementChild.animate)preview.firstElementChild.animate([
+    {opacity:.45},
+    {opacity:1}
+  ],{duration:360,easing:'cubic-bezier(.2,.78,.23,1)'})
 }
 for(const button of document.querySelectorAll('.cover')){
   button.addEventListener('click',()=>{
     const article=button.closest('article')
-    showImage(button)
+    resetZoom()
+    preview.className='preview '+(button.classList.contains('spina')?'spina':'tkns')
+    preview.replaceChildren(button.querySelector('img').cloneNode())
     select('#project').textContent=article.querySelector('h3').textContent
-    select('#story').replaceChildren(article.querySelector('template').content.cloneNode(true))
+    story.replaceChildren(article.querySelector('template').content.cloneNode(true))
+    options=[...story.querySelectorAll('.options button')]
+    active=0
+    swipe=null
+    zoom.hidden=!options.length
+    options.forEach((option,i)=>option.addEventListener('click',()=>showVariant(i)))
     dialog.showModal()
     dialog.scrollTop=0
+    animateScene()
   })
 }
 select('.close').onclick=()=>dialog.close()
+dialog.addEventListener('close',animateScene)
 dialog.addEventListener('click',e=>{if(e.target===dialog)dialog.close()})
-for(const button of document.querySelectorAll('.contact button')){
-  const value=button.parentElement.querySelector('div > *'),label=button.textContent
-  let timer
-  button.onclick=async()=>{
-    try{await navigator.clipboard.writeText(value.textContent);button.textContent='Copied!'}
-    catch{window.getSelection().selectAllChildren(value);button.textContent='Text selected'}
-    clearTimeout(timer)
-    timer=setTimeout(()=>button.textContent=label,2000)
+dialog.addEventListener('keydown',e=>{
+  if(options.length && (e.key==='ArrowLeft'||e.key==='ArrowRight')){
+    e.preventDefault()
+    showVariant(active+(e.key==='ArrowLeft'?-1:1),true)
   }
-}
-const preview=select('.preview'),zoom=select('.zoom')
-function resetZoom(){
-  preview.classList.remove('zoomed')
-  preview.style.removeProperty('--x')
-  preview.style.removeProperty('--y')
-  zoom.textContent='Zoom in'
-  zoom.setAttribute('aria-pressed','false')
-}
+})
 zoom.onclick=()=>{
   if(preview.classList.contains('zoomed'))return resetZoom()
+  preview.firstElementChild.getAnimations?.().forEach(a=>a.finish())
   preview.classList.add('zoomed')
   zoom.textContent='Zoom out'
   zoom.setAttribute('aria-pressed','true')
@@ -269,15 +322,48 @@ function pan(e){
   preview.style.setProperty('--y',100*clamp((e.clientY-box.top)/box.height)+'%')
 }
 preview.onpointermove=pan
-preview.onpointerdown=pan
+preview.onpointerdown=e=>{
+  if(!e.isPrimary)return
+  preview.setPointerCapture(e.pointerId)
+  if(preview.classList.contains('zoomed'))pan(e)
+  else if(options.length)swipe={x:e.clientX,y:e.clientY}
+}
+preview.onpointerup=e=>{
+  if(swipe && e.isPrimary){
+    const distance=e.clientX-swipe.x
+    if(Math.abs(distance)>Math.max(38,Math.abs(swipe.y-e.clientY)))showVariant(active+(distance<0?1:-1))
+    swipe=null
+  }
+}
+preview.onpointercancel=()=>{swipe=null}
 
-if ('IntersectionObserver' in window && !reduced.matches) {
+for(const button of document.querySelectorAll('.contact button')){
+  const value=button.parentElement.querySelector('div > *')
+  const message=button.querySelector('span'),label=message.textContent
+  let timer
+  button.onclick=async()=>{
+    try{
+      await navigator.clipboard.writeText(value.textContent)
+      message.textContent='Copied!'
+      button.classList.add('copied')
+    }catch{
+      window.getSelection().selectAllChildren(value)
+      message.textContent='Text selected'
+    }
+    clearTimeout(timer)
+    timer=setTimeout(()=>{
+      message.textContent=label
+      button.classList.remove('copied')
+    },2100)
+  }
+}
+if ('IntersectionObserver' in window) {
   const observer = new IntersectionObserver(entries => {
     for (const entry of entries) {
       if (!entry.isIntersecting) continue
-      entry.target.classList.add('in-view')
+      if(!quiet)entry.target.classList.add('in-view')
       observer.unobserve(entry.target)
     }
-  }, {threshold: .06})
-  document.querySelectorAll('#work > h2, .projects article, #about > *, footer > h2, .contact').forEach(item => observer.observe(item))
+  }, {threshold:.1})
+  document.querySelectorAll('[data-reveal]').forEach(item => observer.observe(item))
 }
